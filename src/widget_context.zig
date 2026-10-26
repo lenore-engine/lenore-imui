@@ -4,6 +4,12 @@ const canvas_mod = @import("canvas.zig");
 const id_stack = @import("id_stack.zig");
 const input = @import("input.zig");
 const widgets = @import("widgets.zig");
+const text_area = @import("text_area.zig");
+const dropdown_mod = @import("dropdown.zig");
+const tooltip_mod = @import("tooltip.zig");
+const tabs_mod = @import("tabs.zig");
+const scroll_area = @import("scroll_area.zig");
+const types = @import("types.zig");
 
 const Canvas = canvas_mod.Canvas;
 const Id = id_stack.Id;
@@ -42,6 +48,8 @@ pub const RegionOptions = struct {
     // most of a frame is neither, and a widget is commonly one without the
     // other.
     scrollable: bool = false,
+    multiline: bool = false,
+    navigation: bool = false,
 
     // Null takes the clip the canvas is under, which is the usual case. An
     // explicit one is for a widget whose interactive area is not the area it
@@ -50,7 +58,7 @@ pub const RegionOptions = struct {
 };
 
 pub const Error = input.Error || canvas_mod.Error || id_stack.Error ||
-    widgets.Error || error{
+    widgets.Error || text_area.Error || dropdown_mod.Error || tabs_mod.Error || error{
     // A scope was pushed and not popped by the time the pass that opened
     // it ended. Caught at the pass boundary because past it the identities
     // are wrong rather than missing, and wrong identities are what this
@@ -160,6 +168,8 @@ pub const Context = struct {
             .enabled = options.enabled,
             .focusable = options.focusable,
             .scrollable = options.scrollable,
+            .multiline = options.multiline,
+            .navigation = options.navigation,
         });
     }
 
@@ -185,6 +195,12 @@ pub const Context = struct {
     pub fn routeEvent(self: *Context, event: input.Event) Error!bool {
         if (self.pass != .routing) return error.InvalidPhase;
         return self.input_context.routeEvent(event);
+    }
+
+    // For caller-owned shortcuts handled during routing, before their action.
+    pub fn takeEdits(self: *Context, key: Key) Error![]const input.Edit {
+        if (self.pass != .routing) return error.InvalidPhase;
+        return self.input_context.takeEditsForId(self.ids.id(key));
     }
 
     // Closes routing and opens the drawing pass.
@@ -376,6 +392,101 @@ pub const Context = struct {
             enabled,
             self.image,
         );
+    }
+
+    // Edit and settle the viewport before the caller shapes the visible lines.
+    pub fn editArea(
+        self: *Context,
+        key: Key,
+        rect: Rect,
+        style: text_area.TextAreaStyle,
+        buffer: []u8,
+        state: *text_area.TextAreaState,
+        enabled: bool,
+    ) Error!bool {
+        const interacted = try self.interaction(key);
+        const edits = try self.editsFor(key);
+        const changed = try text_area.applyAreaEdits(buffer, state, edits, enabled);
+        if (enabled) try text_area.updateAreaView(buffer, state, rect, style, interacted, edits.len != 0);
+        return changed;
+    }
+
+    pub fn textArea(
+        self: *Context,
+        key: Key,
+        rect: Rect,
+        style: text_area.TextAreaStyle,
+        state: text_area.TextAreaState,
+        lines: []const text_area.AreaLine,
+        spans: []const text_area.ColourSpan,
+        enabled: bool,
+    ) Error!void {
+        return text_area.drawTextArea(self.canvas, rect, style, state, lines, spans, try self.interaction(key), enabled, self.image);
+    }
+
+    // Register an open dropdown last, outside content clips. Its window-sized
+    // region shields covered controls and receives the outside press itself.
+    pub fn registerDropdown(self: *Context, key: Key, button_rect: Rect, window: Rect, state: dropdown_mod.DropdownState, enabled: bool) Error!void {
+        try self.register(key, if (state.open and enabled) window else button_rect, .{ .enabled = enabled, .focusable = true, .navigation = true, .scrollable = state.open, .clip = window });
+    }
+
+    pub fn dropdown(self: *Context, key: Key, button_rect: Rect, list: Rect, state: *dropdown_mod.DropdownState, selected: ?*usize, count: usize, enabled: bool) Error!?usize {
+        return dropdown_mod.updateDropdown(state, selected, count, button_rect, list, try self.interaction(key), try self.editsFor(key), enabled);
+    }
+
+    pub fn dropdownButton(self: *Context, key: Key, rect: Rect, style: dropdown_mod.DropdownStyle, caption: widgets.Label, enabled: bool) Error!void {
+        return dropdown_mod.drawDropdownButton(self.canvas, rect, style, caption, try self.interaction(key), enabled, self.image);
+    }
+
+    pub fn dropdownList(self: *Context, rect: Rect, style: dropdown_mod.DropdownStyle, state: dropdown_mod.DropdownState, labels: []const widgets.Label) Error!void {
+        if (self.pass != .drawing) return error.InvalidPhase;
+        return dropdown_mod.drawDropdownList(self.canvas, rect, style, state, labels, self.image);
+    }
+
+    // Query timing before the overlay tail, so the caller can merge deadlines
+    // with its other wakeups and draw only the currently hovered region's help.
+    pub fn tooltip(self: *Context, key: Key, state: *tooltip_mod.TooltipState, now_ns: u64) Error!tooltip_mod.TooltipTiming {
+        return tooltip_mod.updateTooltip(state, try self.interaction(key), now_ns);
+    }
+
+    pub fn tooltipLabel(self: *Context, rect: Rect, style: tooltip_mod.TooltipStyle, label_content: widgets.Label) Error!void {
+        if (self.pass != .drawing) return error.InvalidPhase;
+        return tooltip_mod.drawTooltip(self.canvas, rect, style, label_content, self.image);
+    }
+
+    // Register the row with focusable and navigation. One tab stop owns the
+    // row; the caller owns active and the content shown beneath it.
+    pub fn tabs(self: *Context, key: Key, rect: Rect, active: *usize, labels: []const widgets.Label, style: tabs_mod.TabsStyle, enabled: bool) Error!bool {
+        const interacted = try self.interaction(key);
+        const changed = try tabs_mod.updateTabs(active, labels.len, rect, interacted, try self.editsFor(key), enabled);
+        try tabs_mod.drawTabs(self.canvas, rect, style, labels, active.*, interacted, enabled, self.image);
+        return changed;
+    }
+
+    pub fn registerScrollArea(self: *Context, key: Key, rect: Rect, content: types.LogicalSize, offset: types.Point, style: scroll_area.ScrollAreaStyle, enabled: bool) Error!scroll_area.ScrollAreaGeometry {
+        const geometry = try scroll_area.scrollAreaGeometry(rect, content, offset, style);
+        try self.pushId(key);
+        defer self.popId();
+        try self.register(.{ .string = "view" }, rect, .{ .enabled = enabled, .scrollable = true });
+        try self.register(.{ .string = "vertical" }, geometry.vertical_thumb, .{ .enabled = enabled });
+        try self.register(.{ .string = "horizontal" }, geometry.horizontal_thumb, .{ .enabled = enabled });
+        return geometry;
+    }
+
+    // Return the viewport, then use pushClip/popClip around content drawing.
+    // The same scope clips interactive children during registration.
+    pub fn scrollArea(self: *Context, key: Key, rect: Rect, content: types.LogicalSize, offset: *types.Point, state: *scroll_area.ScrollAreaState, style: scroll_area.ScrollAreaStyle, enabled: bool) Error!scroll_area.ScrollAreaGeometry {
+        try self.pushId(key);
+        defer self.popId();
+        const interacted: scroll_area.ScrollAreaInput = .{
+            .view = try self.interaction(.{ .string = "view" }),
+            .vertical = try self.interaction(.{ .string = "vertical" }),
+            .horizontal = try self.interaction(.{ .string = "horizontal" }),
+        };
+        _ = try scroll_area.updateScrollArea(state, offset, rect, content, style, interacted, enabled);
+        const geometry = try scroll_area.scrollAreaGeometry(rect, content, offset.*, style);
+        try scroll_area.drawScrollArea(self.canvas, rect, geometry, style, interacted, enabled, self.image);
+        return geometry;
     }
 
     fn editsFor(self: *const Context, key: Key) Error![]const input.Edit {

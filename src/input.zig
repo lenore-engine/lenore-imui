@@ -85,8 +85,8 @@ pub const Edit = union(enum) {
 //
 // Tab moves the focus, escape drops it, and enter and space actuate: those are
 // this module's own and a field sees their result rather than the keystroke.
-// Up and down are absent because a field on one line has nowhere to take them,
-// and `Interaction.adjust` is where a widget that reads them as a value looks.
+// This is the default set. Multiline regions take tab, enter, up and down
+// through the same queue before focus traversal or activation sees them.
 fn isEditKey(key: Key) bool {
     return switch (key) {
         .left, .right, .home, .end, .backspace, .delete => true,
@@ -154,6 +154,8 @@ pub const Event = union(enum) {
 // one. A viewport drag on the middle button and a click on the primary are the
 // same mechanism, and a widget that wants the primary asks for it.
 pub const Interaction = struct {
+    // Position at capture start, retained even when motion follows in this frame.
+    capture_origin: ?Point = null,
     hovered: bool = false,
     focused: bool = false,
 
@@ -292,6 +294,7 @@ const Capture = struct {
     id: Id,
     button: PointerButton,
     shift: bool,
+    origin: Point,
 };
 
 pub const Context = struct {
@@ -517,6 +520,7 @@ pub const Context = struct {
         if (self.capture) |held| {
             if (self.find(held.id)) |index| {
                 self.interactions[index].capture = held.button;
+                self.interactions[index].capture_origin = held.origin;
                 self.interactions[index].shift = held.shift;
                 self.interactions[index].pointer = self.pointer;
             }
@@ -549,6 +553,20 @@ pub const Context = struct {
         if (self.phase != .routed) return error.InvalidPhase;
         if (self.edit_owner != region_id) return &.{};
         return self.edits[0..self.edit_count];
+    }
+
+    // A host binding outside Key's vocabulary may need to act between edits.
+    // Consume the pending queue before that action, then route subsequent
+    // events normally. The returned bytes must be applied before routing more
+    // events, which may overwrite either borrowed storage slice.
+    pub fn takeEditsForId(self: *Context, region_id: Id) Error![]const Edit {
+        if (self.phase != .routing) return error.InvalidPhase;
+        _ = self.find(region_id) orelse return error.UnknownId;
+        if (self.edit_owner != region_id) return &.{};
+        const pending = self.edits[0..self.edit_count];
+        self.edit_count = 0;
+        self.text_len = 0;
+        return pending;
     }
 
     // The same, by identity rather than by handle.
@@ -602,11 +620,12 @@ pub const Context = struct {
                 };
                 const index = self.find(target) orelse break :blk false;
 
-                self.capture = .{ .id = target, .button = event.button, .shift = event.shift };
+                self.capture = .{ .id = target, .button = event.button, .shift = event.shift, .origin = event.position };
                 if (event.button == .primary)
                     self.focused = if (canFocus(self.regions[index])) target else null;
 
                 self.interactions[index].capture_began = event.button;
+                self.interactions[index].capture_origin = event.position;
                 self.interactions[index].shift = event.shift;
                 self.interactions[index].pointer = self.pointer;
                 break :blk true;
@@ -619,6 +638,7 @@ pub const Context = struct {
 
                 if (self.find(held.id)) |index| {
                     self.interactions[index].capture_ended = event.button;
+                    self.interactions[index].capture_origin = held.origin;
                     self.interactions[index].shift = held.shift;
                     // Actuated only if the pointer is still on the widget the
                     // press took. Dragging off and letting go is how a click is
@@ -749,6 +769,16 @@ pub const Context = struct {
         // here. Left and right are both: a field reads them off the queue in
         // the order they arrived, and a slider reads their sum off `adjust`.
         // The two answer different questions about the same keystroke.
+        if (self.focusedIndex()) |index| {
+            if (self.regions[index].navigation and event.key != .tab) {
+                if (event.action == .repeat and (event.key == .enter or event.key == .space or event.key == .escape)) return true;
+                return self.routeEditKey(event);
+            }
+            if (self.regions[index].multiline and switch (event.key) {
+                .tab, .enter, .up, .down => true,
+                else => false,
+            }) return self.routeEditKey(event);
+        }
         const queued = if (isEditKey(event.key)) try self.routeEditKey(event) else false;
 
         return switch (event.key) {

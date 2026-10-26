@@ -49,6 +49,12 @@ pub const Region = struct {
     // takes the keyboard and does not scroll.
     scrollable: bool = false,
 
+    // Multiline editors take tab and enter instead of moving focus or activating.
+    multiline: bool = false,
+
+    // Menus and tab rows read navigation in event order instead of adjustment sums.
+    navigation: bool = false,
+
     pub fn contains(self: Region, point: Point) bool {
         // A region without an identity cannot be hit. That is what keeps the
         // non-null arm of `hitTest` a live widget: without it a caller matching

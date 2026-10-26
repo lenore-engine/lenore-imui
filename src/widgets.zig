@@ -554,9 +554,8 @@ pub fn applyEdits(
             .end => placeCaret(state, state.len, stroke.shift),
             .backspace => changed = deleteAdjacent(buffer, state, .backward, stroke) or changed,
             .delete => changed = deleteAdjacent(buffer, state, .forward, stroke) or changed,
-            // `input.isEditKey` admits six keys and the six are above. The
-            // others never reach the queue, and a field that received one
-            // would have nothing to do with it either way.
+            // Multiline regions also queue these; a single-line field has
+            // no operation for them.
             .tab, .enter, .space, .escape, .up, .down => {},
         },
     };
@@ -565,7 +564,7 @@ pub fn applyEdits(
 
 // Refuses a state that does not describe this buffer, before anything slices
 // with it.
-fn validateState(buffer: []const u8, state: TextFieldState) Error!void {
+pub fn validateState(buffer: []const u8, state: TextFieldState) Error!void {
     if (state.len > buffer.len) return error.InvalidTextState;
     if (state.caret > state.len or state.anchor > state.len) return error.InvalidTextState;
     if (!std.math.isFinite(state.scroll)) return error.InvalidTextState;
@@ -681,7 +680,7 @@ fn step(text_bytes: []const u8, offset: usize, direction: Direction, by_word: bo
 // bounds. That matters with the safety checks off, where a slice past the end
 // is a read of whatever is there.
 
-fn charLeft(text_bytes: []const u8, offset: usize) usize {
+pub fn charLeft(text_bytes: []const u8, offset: usize) usize {
     var index = @min(offset, text_bytes.len);
     while (index > 0) {
         index -= 1;
@@ -690,7 +689,7 @@ fn charLeft(text_bytes: []const u8, offset: usize) usize {
     return index;
 }
 
-fn charRight(text_bytes: []const u8, offset: usize) usize {
+pub fn charRight(text_bytes: []const u8, offset: usize) usize {
     if (offset >= text_bytes.len) return text_bytes.len;
     var index = offset + 1;
     while (index < text_bytes.len and text_bytes[index] & 0xC0 == 0x80) index += 1;

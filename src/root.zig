@@ -109,3 +109,53 @@ pub const Point = types.Point;
 pub const ScaleFactor = types.ScaleFactor;
 pub const SrgbColor = types.SrgbColor;
 pub const UvRect = types.UvRect;
+
+const text_area = @import("text_area.zig");
+pub const TextAreaState = text_area.TextAreaState;
+pub const TextAreaStyle = text_area.TextAreaStyle;
+pub const UndoEntry = text_area.UndoEntry;
+pub const AreaLine = text_area.AreaLine;
+pub const ColourSpan = text_area.ColourSpan;
+pub const LineRange = text_area.LineRange;
+pub const applyAreaEdits = text_area.applyAreaEdits;
+pub const drawTextArea = text_area.drawTextArea;
+pub const updateAreaView = text_area.updateAreaView;
+pub const areaVisibleLines = text_area.areaVisibleLines;
+pub const areaContentRect = text_area.areaContentRect;
+pub const drawTextAreaLines = text_area.drawTextAreaLines;
+pub const TextAreaError = text_area.Error;
+
+const dropdown = @import("dropdown.zig");
+pub const DropdownState = dropdown.DropdownState;
+pub const DropdownStyle = dropdown.DropdownStyle;
+pub const dropdownListRect = dropdown.dropdownListRect;
+pub const updateDropdown = dropdown.updateDropdown;
+pub const drawDropdownButton = dropdown.drawDropdownButton;
+pub const drawDropdownList = dropdown.drawDropdownList;
+
+const tooltip = @import("tooltip.zig");
+pub const TooltipState = tooltip.TooltipState;
+pub const TooltipTiming = tooltip.TooltipTiming;
+pub const TooltipStyle = tooltip.TooltipStyle;
+pub const tooltip_delay_ns = tooltip.tooltip_delay_ns;
+pub const updateTooltip = tooltip.updateTooltip;
+pub const tooltipRect = tooltip.tooltipRect;
+pub const drawTooltip = tooltip.drawTooltip;
+
+const tabs = @import("tabs.zig");
+pub const TabsStyle = tabs.TabsStyle;
+pub const updateTabs = tabs.updateTabs;
+pub const drawTabs = tabs.drawTabs;
+
+const scroll_area = @import("scroll_area.zig");
+pub const ScrollAreaStyle = scroll_area.ScrollAreaStyle;
+pub const ScrollAreaState = scroll_area.ScrollAreaState;
+pub const ScrollAreaGeometry = scroll_area.ScrollAreaGeometry;
+pub const ScrollAreaInput = scroll_area.ScrollAreaInput;
+pub const scrollThumbLength = scroll_area.scrollThumbLength;
+pub const scrollDragOffset = scroll_area.scrollDragOffset;
+pub const scrollAreaGeometry = scroll_area.scrollAreaGeometry;
+pub const updateScrollArea = scroll_area.updateScrollArea;
+pub const drawScrollArea = scroll_area.drawScrollArea;
+pub const DropdownError = dropdown.Error;
+pub const TabsError = tabs.Error;

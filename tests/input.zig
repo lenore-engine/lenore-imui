@@ -1011,3 +1011,52 @@ test "a scroll distance that is not finite is refused" {
     try context.finishRouting();
     try testing.expectEqual(@as(f32, 3), (try context.interaction(token)).scroll.y);
 }
+
+test "multiline regions retain tab enter and vertical arrows as ordered edits" {
+    var fixture: Fixture = .{};
+    var context = try fixture.context();
+    var area = focusable(1, 0);
+    area.multiline = true;
+    try context.beginFrame();
+    _ = try context.addRegion(area);
+    _ = try context.addRegion(focusable(2, 20));
+    try context.focus(id(1));
+    try context.beginRouting();
+    _ = try context.routeEvent(key(.tab, .press, true));
+    _ = try context.routeEvent(key(.enter, .press, false));
+    _ = try context.routeEvent(key(.up, .repeat, true));
+    _ = try context.routeEvent(key(.down, .press, false));
+    _ = try context.routeEvent(key(.tab, .release, false));
+    try context.finishRouting();
+    const edits = try context.editsForId(id(1));
+    try testing.expectEqual(@as(usize, 4), edits.len);
+    try testing.expectEqual(imui.Key.tab, edits[0].key.key);
+    try testing.expect(edits[0].key.shift);
+    try testing.expectEqual(imui.Key.enter, edits[1].key.key);
+    try testing.expectEqual(imui.Key.up, edits[2].key.key);
+    try testing.expectEqual(imui.Key.down, edits[3].key.key);
+    const interaction = try context.interactionForId(id(1));
+    try testing.expect(interaction.focused);
+    try testing.expect(!interaction.pressed);
+    try testing.expectEqual(@as(i32, 0), interaction.adjust);
+}
+
+test "caller bindings consume preceding edits without replaying or losing subsequent text" {
+    var fixture: Fixture = .{};
+    var context = try fixture.context();
+    try context.beginFrame();
+    _ = try context.addRegion(focusable(1, 0));
+    try context.focus(id(1));
+    try context.beginRouting();
+    _ = try context.routeEvent(typed("before"));
+    const preceding = try context.takeEditsForId(id(1));
+    try testing.expectEqual(@as(usize, 1), preceding.len);
+    try testing.expectEqualStrings("before", preceding[0].insert);
+    try testing.expectEqual(@as(usize, 0), (try context.takeEditsForId(id(1))).len);
+    _ = try context.routeEvent(typed("after"));
+    try context.finishRouting();
+    const following = try context.editsForId(id(1));
+    try testing.expectEqual(@as(usize, 1), following.len);
+    try testing.expectEqualStrings("after", following[0].insert);
+    try testing.expectError(error.InvalidPhase, context.takeEditsForId(id(1)));
+}
