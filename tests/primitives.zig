@@ -16,9 +16,9 @@ const image: ImageHandle = @fromBackingInt(@intCast(1));
 const root: Rect = .{ .x = 0, .y = 0, .width = 1000, .height = 1000 };
 
 const Fixture = struct {
-    // Two fans over, so that a merge has room to be observed.
-    vertices: [64]Vertex = undefined,
-    indices: [128]Index = undefined,
+    // Two shapes over, so that a merge has room to be observed.
+    vertices: [96]Vertex = undefined,
+    indices: [400]Index = undefined,
     commands: [8]DrawCommand = undefined,
     clips: [4]Rect = undefined,
 
@@ -38,9 +38,16 @@ const Fixture = struct {
     }
 };
 
-// The fan is one middle vertex and both ends of each of four quarter arcs.
-const fan_vertices = 4 * (4 + 1) + 1;
-const fan_indices = (fan_vertices - 1) * 3;
+// Both ends of each of four quarter arcs.
+const ring = 4 * (4 + 1);
+// The middle, the ring where the shape is whole and the ring where it is gone.
+const shape_vertices = 1 + ring * 2;
+// The fan to the inner ring and two triangles a step between the rings.
+const fan_indices = ring * 3;
+const shape_indices = fan_indices + ring * 6;
+
+// Half the width of the band the edge fades over, either side of the outline.
+const half_edge: f32 = 0.5;
 
 const panel: Rect = .{ .x = 20, .y = 30, .width = 200, .height = 100 };
 const radius: f32 = 12;
@@ -49,13 +56,26 @@ fn approx(a: f32, b: f32) bool {
     return @abs(a - b) <= 1e-3;
 }
 
+// Where the outline itself runs: halfway between a vertex of the inner ring
+// and its partner on the outer one, which is where the colour is half gone.
+fn outline(vertices: []const Vertex) [ring][2]f32 {
+    var result: [ring][2]f32 = undefined;
+    for (&result, vertices[1..][0..ring], vertices[1 + ring ..][0..ring]) |*point, inner, outer| {
+        point.* = .{
+            (inner.position[0] + outer.position[0]) * 0.5,
+            (inner.position[1] + outer.position[1]) * 0.5,
+        };
+    }
+    return result;
+}
+
 test "a rounded rectangle is one submission of a known size" {
     var fixture: Fixture = .{};
     var canvas = try fixture.started();
     try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
 
-    try testing.expectEqual(fan_vertices, canvas.vertexCount());
-    try testing.expectEqual(fan_indices, canvas.indexCount());
+    try testing.expectEqual(shape_vertices, canvas.vertexCount());
+    try testing.expectEqual(shape_indices, canvas.indexCount());
     try testing.expectEqual(1, canvas.commands().len);
 }
 
@@ -64,7 +84,7 @@ test "a rounded rectangle is one submission of a known size" {
 // every quarter arc unsampled, so the shape is cut across each corner by a
 // chord and never touches the middle of any edge. Sampling both ends is what
 // makes the four straight edges the chords between corners.
-test "the shape reaches every edge of the rectangle it was given" {
+test "the outline reaches every edge of the rectangle it was given" {
     var fixture: Fixture = .{};
     var canvas = try fixture.started();
     try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
@@ -73,11 +93,11 @@ test "the shape reaches every edge of the rectangle it was given" {
     var touches_right = false;
     var touches_top = false;
     var touches_bottom = false;
-    for (fixture.written(&canvas)) |vertex| {
-        if (approx(vertex.position[0], panel.x)) touches_left = true;
-        if (approx(vertex.position[0], panel.x + panel.width)) touches_right = true;
-        if (approx(vertex.position[1], panel.y)) touches_top = true;
-        if (approx(vertex.position[1], panel.y + panel.height)) touches_bottom = true;
+    for (outline(fixture.written(&canvas))) |point| {
+        if (approx(point[0], panel.x)) touches_left = true;
+        if (approx(point[0], panel.x + panel.width)) touches_right = true;
+        if (approx(point[1], panel.y)) touches_top = true;
+        if (approx(point[1], panel.y + panel.height)) touches_bottom = true;
     }
     try testing.expect(touches_left);
     try testing.expect(touches_right);
@@ -105,15 +125,14 @@ test "the four tangent points where an edge meets its corners are all present" {
 
     for (tangents) |wanted| {
         var found = false;
-        for (fixture.written(&canvas)) |vertex| {
-            if (approx(vertex.position[0], wanted[0]) and approx(vertex.position[1], wanted[1]))
-                found = true;
+        for (outline(fixture.written(&canvas))) |point| {
+            if (approx(point[0], wanted[0]) and approx(point[1], wanted[1])) found = true;
         }
         try testing.expect(found);
     }
 }
 
-test "every perimeter vertex sits on the arc of one corner" {
+test "the rings sit half a pixel either side of the arc of one corner" {
     var fixture: Fixture = .{};
     var canvas = try fixture.started();
     try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
@@ -126,27 +145,49 @@ test "every perimeter vertex sits on the arc of one corner" {
     };
 
     // The first vertex is the middle of the fan and sits on no arc.
-    for (fixture.written(&canvas)[1..]) |vertex| {
-        var on_an_arc = false;
-        for (centres) |centre| {
-            const dx = vertex.position[0] - centre[0];
-            const dy = vertex.position[1] - centre[1];
-            if (approx(@sqrt(dx * dx + dy * dy), radius)) on_an_arc = true;
+    const written = fixture.written(&canvas);
+    const rings = [2]struct { vertices: []const Vertex, radius: f32 }{
+        .{ .vertices = written[1..][0..ring], .radius = radius - half_edge },
+        .{ .vertices = written[1 + ring ..][0..ring], .radius = radius + half_edge },
+    };
+    for (rings) |one| {
+        for (one.vertices) |vertex| {
+            var on_an_arc = false;
+            for (centres) |centre| {
+                const dx = vertex.position[0] - centre[0];
+                const dy = vertex.position[1] - centre[1];
+                if (approx(@sqrt(dx * dx + dy * dy), one.radius)) on_an_arc = true;
+            }
+            try testing.expect(on_an_arc);
         }
-        try testing.expect(on_an_arc);
     }
 }
 
-test "no vertex leaves the rectangle" {
+test "the shape is whole on the inner ring and gone on the outer one" {
     var fixture: Fixture = .{};
     var canvas = try fixture.started();
     try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
 
+    const written = fixture.written(&canvas);
+    for (written[0 .. 1 + ring]) |vertex| {
+        try testing.expectEqual(white.rgba, vertex.colour.rgba);
+    }
+    for (written[1 + ring ..]) |vertex| {
+        try testing.expectEqual(res.PremultipliedColor.transparent.rgba, vertex.colour.rgba);
+    }
+}
+
+test "no vertex leaves the rectangle by more than the edge's half width" {
+    var fixture: Fixture = .{};
+    var canvas = try fixture.started();
+    try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
+
+    const slack = half_edge + 1e-3;
     for (fixture.written(&canvas)) |vertex| {
-        try testing.expect(vertex.position[0] >= panel.x - 1e-3);
-        try testing.expect(vertex.position[1] >= panel.y - 1e-3);
-        try testing.expect(vertex.position[0] <= panel.x + panel.width + 1e-3);
-        try testing.expect(vertex.position[1] <= panel.y + panel.height + 1e-3);
+        try testing.expect(vertex.position[0] >= panel.x - slack);
+        try testing.expect(vertex.position[1] >= panel.y - slack);
+        try testing.expect(vertex.position[0] <= panel.x + panel.width + slack);
+        try testing.expect(vertex.position[1] <= panel.y + panel.height + slack);
     }
 }
 
@@ -156,16 +197,15 @@ test "a radius past half the shorter side is clamped rather than refused" {
     const squat: Rect = .{ .x = 0, .y = 0, .width = 200, .height = 20 };
     try imui.addRoundedRect(&canvas, squat, 1000, .{}, white, image);
 
-    try testing.expectEqual(fan_vertices, canvas.vertexCount());
+    try testing.expectEqual(shape_vertices, canvas.vertexCount());
     for (fixture.written(&canvas)) |vertex| {
-        try testing.expect(vertex.position[1] >= squat.y - 1e-3);
-        try testing.expect(vertex.position[1] <= squat.y + squat.height + 1e-3);
+        try testing.expect(vertex.position[1] >= squat.y - half_edge - 1e-3);
+        try testing.expect(vertex.position[1] <= squat.y + squat.height + half_edge + 1e-3);
     }
     // Clamped to ten, so the top-left arc reaches the middle of the short side.
     var reaches_middle = false;
-    for (fixture.written(&canvas)) |vertex| {
-        if (approx(vertex.position[0], squat.x) and approx(vertex.position[1], 10))
-            reaches_middle = true;
+    for (outline(fixture.written(&canvas))) |point| {
+        if (approx(point[0], squat.x) and approx(point[1], 10)) reaches_middle = true;
     }
     try testing.expect(reaches_middle);
 }
@@ -248,21 +288,21 @@ test "a rounded rectangle merges with a neighbour sharing its image and clip" {
     try imui.addRoundedRect(&canvas, .{ .x = 300, .y = 30, .width = 100, .height = 100 }, radius, .{}, white, image);
 
     try testing.expectEqual(1, canvas.commands().len);
-    try testing.expectEqual(fan_indices * 2, canvas.commands()[0].index_count);
+    try testing.expectEqual(shape_indices * 2, canvas.commands()[0].index_count);
 }
 
 // Positions alone do not say the shape is covered. The two tests below read the
 // indices, which is where an unclosed ring or a triangle pointed at the wrong
 // vertex shows up: a fan can carry every vertex in the right place and still
 // leave a wedge of the shape untouched.
-test "every perimeter vertex is used by exactly two triangles" {
+test "every vertex of the inner ring is used by exactly two triangles of the fan" {
     var fixture: Fixture = .{};
     var canvas = try fixture.started();
     try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
 
-    var uses: [fan_vertices]u32 = @splat(0);
+    var uses: [1 + ring]u32 = @splat(0);
     var at: usize = 0;
-    while (at < canvas.indexCount()) : (at += 3) {
+    while (at < fan_indices) : (at += 3) {
         try testing.expectEqual(0, fixture.indices[at]);
         uses[fixture.indices[at + 1]] += 1;
         uses[fixture.indices[at + 2]] += 1;
@@ -280,6 +320,8 @@ test "the triangles cover the area a rounded rectangle has" {
     var canvas = try fixture.started();
     try imui.addRoundedRect(&canvas, panel, radius, .{}, white, image);
 
+    // Fan and band together reach the outer ring, so the whole list is the
+    // shape grown by the edge's half width on every side.
     var area: f64 = 0;
     var at: usize = 0;
     while (at < canvas.indexCount()) : (at += 3) {
@@ -294,14 +336,15 @@ test "the triangles cover the area a rounded rectangle has" {
     // pi / 2n: each corner loses r^2 * (1 - (n / 2) * sin(pi / 2n)).
     const segments = 4.0;
     const lost = 1.0 - (segments / 2.0) * @sin(std.math.pi / (2.0 * segments));
-    const expected = @as(f64, panel.width) * panel.height -
-        4.0 * @as(f64, radius) * radius * lost;
+    const grown = @as(f64, radius) + half_edge;
+    const expected = (@as(f64, panel.width) + 1) * (@as(f64, panel.height) + 1) -
+        4.0 * grown * grown * lost;
     try testing.expectApproxEqRel(expected, @abs(area), 1e-5);
 
     // And it is an inscribed approximation of the true shape, so it is short of
     // the analytic area by that same amount and never over it.
-    const exact = @as(f64, panel.width) * panel.height -
-        (4.0 - std.math.pi) * @as(f64, radius) * radius;
+    const exact = (@as(f64, panel.width) + 1) * (@as(f64, panel.height) + 1) -
+        (4.0 - std.math.pi) * grown * grown;
     try testing.expect(@abs(area) < exact);
     try testing.expect(@abs(area) > exact * 0.99);
 }

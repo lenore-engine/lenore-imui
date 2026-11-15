@@ -497,6 +497,9 @@ test "a slider's knob is drawn where the drag put it, on the same frame" {
     // leave it at the left edge while the value reads a hundred.
     var rightmost: f32 = -1e9;
     for (fixture.vertices[0..fixture.canvas.vertexCount()]) |vertex| {
+        // The faded rim of a rounded shape carries no colour at all, the
+        // track's included, and would read as dark.
+        if (@as(f32, @floatCast(vertex.colour.rgba[3])) == 0) continue;
         if (@as(f32, @floatCast(vertex.colour.rgba[0])) > 0.6) continue;
         rightmost = @max(rightmost, vertex.position[0]);
     }

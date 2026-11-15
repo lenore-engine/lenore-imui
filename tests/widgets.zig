@@ -157,7 +157,9 @@ test "the two curves are concentric, so the inner radius is the outer one less t
     const inner = all[all.len / 2 ..];
     var found = false;
     for (inner) |vertex| {
-        if (@abs(vertex.position[0] - (box.x + 2)) <= 1e-3 and
+        // The ring where the shape is whole, which lies half a pixel inside
+        // the outline.
+        if (@abs(vertex.position[0] - (box.x + 2 + 0.5)) <= 1e-3 and
             @abs(vertex.position[1] - (box.y + 2 + 4)) <= 1e-3) found = true;
     }
     try testing.expect(found);
@@ -170,11 +172,13 @@ test "the inner rectangle sits inside the border on every side" {
 
     const all = fixture.written(&canvas);
     const inner = all[all.len / 2 ..];
+    // An edge fades over half a pixel either side of its outline.
+    const slack = 0.5 + 1e-3;
     for (inner) |vertex| {
-        try testing.expect(vertex.position[0] >= box.x + 2 - 1e-3);
-        try testing.expect(vertex.position[1] >= box.y + 2 - 1e-3);
-        try testing.expect(vertex.position[0] <= box.x + box.width - 2 + 1e-3);
-        try testing.expect(vertex.position[1] <= box.y + box.height - 2 + 1e-3);
+        try testing.expect(vertex.position[0] >= box.x + 2 - slack);
+        try testing.expect(vertex.position[1] >= box.y + 2 - slack);
+        try testing.expect(vertex.position[0] <= box.x + box.width - 2 + slack);
+        try testing.expect(vertex.position[1] <= box.y + box.height - 2 + slack);
     }
 }
 
@@ -195,8 +199,8 @@ test "a border past half the shorter side stops rather than inverting" {
     // one with a negative extent, so the button is the border alone.
     try testing.expectEqual(both / 2, canvas.vertexCount());
     for (fixture.written(&canvas)) |vertex| {
-        try testing.expect(vertex.position[1] >= box.y - 1e-3);
-        try testing.expect(vertex.position[1] <= box.y + box.height + 1e-3);
+        try testing.expect(vertex.position[1] >= box.y - 0.5 - 1e-3);
+        try testing.expect(vertex.position[1] <= box.y + box.height + 0.5 + 1e-3);
     }
 }
 
@@ -289,21 +293,25 @@ test "a slider draws its track and its knob" {
     try imui.drawSlider(&canvas, box, style, .{}, 0, true, image);
 
     // The knob is flush with the left edge at zero and with the right at one.
+    // What is measured is where it is whole, which is half a pixel inside its
+    // outline; the vertices past that carry no colour and are left out.
     var leftmost: f32 = 1e9;
     for (fixture.written(&canvas)) |vertex| {
+        if (@as(f32, @floatCast(vertex.colour.rgba[3])) == 0) continue;
         if (@as(f32, @floatCast(vertex.colour.rgba[0])) > 0.6) continue;
         leftmost = @min(leftmost, vertex.position[0]);
     }
-    try testing.expectApproxEqAbs(box.x, leftmost, 1e-3);
+    try testing.expectApproxEqAbs(box.x + 0.5, leftmost, 1e-3);
 
     canvas = try fixture.started();
     try imui.drawSlider(&canvas, box, style, .{}, 1, true, image);
     var rightmost: f32 = -1e9;
     for (fixture.written(&canvas)) |vertex| {
+        if (@as(f32, @floatCast(vertex.colour.rgba[3])) == 0) continue;
         if (@as(f32, @floatCast(vertex.colour.rgba[0])) > 0.6) continue;
         rightmost = @max(rightmost, vertex.position[0]);
     }
-    try testing.expectApproxEqAbs(box.x + box.width, rightmost, 1e-3);
+    try testing.expectApproxEqAbs(box.x + box.width - 0.5, rightmost, 1e-3);
 }
 
 // The arithmetic below takes no canvas and no context, which is the reason it
