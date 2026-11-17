@@ -146,6 +146,12 @@ pub const Event = union(enum) {
     // opened, the frame budget was overrun. Distinct from losing focus because
     // the window is still the one receiving events.
     cancel,
+
+    // The pointer left the window. Nothing is under it until the next move,
+    // and a gesture it held ends, because the release that would end it is no
+    // longer this window's to report. The keyboard is not the pointer's:
+    // focus and the frame's editing stay.
+    pointer_leave,
 };
 
 // What one region got out of the frame.
@@ -497,6 +503,13 @@ pub const Context = struct {
             .cancel => blk: {
                 const consumed = self.capture != null;
                 self.endGesture();
+                break :blk consumed;
+            },
+            .pointer_leave => blk: {
+                const consumed = self.capture != null;
+                self.pointer = null;
+                self.hot = null;
+                self.capture = null;
                 break :blk consumed;
             },
         };

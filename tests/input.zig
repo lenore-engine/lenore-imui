@@ -522,6 +522,24 @@ test "losing the window ends the gesture and takes the keyboard with it" {
     try testing.expect(!result.hovered);
 }
 
+test "a pointer that leaves hovers nothing and drops its gesture, and the keyboard stays" {
+    var fixture: Fixture = .{};
+    var context = try fixture.context();
+
+    _ = try frame(&context, &.{focusable(1, 0)}, &.{ key(.tab, .press, false), press(5, 5) });
+    const tokens = try frame(&context, &.{focusable(1, 0)}, &.{.pointer_leave});
+    const result = try context.interaction(tokens[0]);
+    try testing.expect(!result.hovered);
+    try testing.expectEqual(null, result.capture);
+    try testing.expect(result.focused);
+
+    // Back over the region, it is hovered again, and nothing is held.
+    const back = try frame(&context, &.{focusable(1, 0)}, &.{.{ .pointer_move = at(5, 5) }});
+    const returned = try context.interaction(back[0]);
+    try testing.expect(returned.hovered);
+    try testing.expectEqual(null, returned.capture);
+}
+
 test "a cancel takes back what the frame had already recorded" {
     var fixture: Fixture = .{};
     var context = try fixture.context();
