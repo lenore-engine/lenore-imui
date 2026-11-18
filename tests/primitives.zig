@@ -15,10 +15,13 @@ const white: res.PremultipliedColor = .white;
 const image: ImageHandle = @fromBackingInt(@intCast(1));
 const root: Rect = .{ .x = 0, .y = 0, .width = 1000, .height = 1000 };
 
+// The tessellation's segments per quarter arc, as primitives.zig sets them.
+const segments = 12;
+
 const Fixture = struct {
-    // Two shapes over, so that a merge has room to be observed.
-    vertices: [96]Vertex = undefined,
-    indices: [400]Index = undefined,
+    // Two shapes and a little over, so that a merge has room to be observed.
+    vertices: [shape_vertices * 2 + 14]Vertex = undefined,
+    indices: [shape_indices * 2 + 40]Index = undefined,
     commands: [8]DrawCommand = undefined,
     clips: [4]Rect = undefined,
 
@@ -39,7 +42,7 @@ const Fixture = struct {
 };
 
 // Both ends of each of four quarter arcs.
-const ring = 4 * (4 + 1);
+const ring = 4 * (segments + 1);
 // The middle, the ring where the shape is whole and the ring where it is gone.
 const shape_vertices = 1 + ring * 2;
 // The fan to the inner ring and two triangles a step between the rings.
@@ -334,8 +337,8 @@ test "the triangles cover the area a rounded rectangle has" {
     // The corners are inscribed polygons rather than arcs, so the figure is a
     // quarter-square less a fan of `n` isosceles triangles of half-angle
     // pi / 2n: each corner loses r^2 * (1 - (n / 2) * sin(pi / 2n)).
-    const segments = 4.0;
-    const lost = 1.0 - (segments / 2.0) * @sin(std.math.pi / (2.0 * segments));
+    const n: f64 = segments;
+    const lost = 1.0 - (n / 2.0) * @sin(std.math.pi / (2.0 * n));
     const grown = @as(f64, radius) + half_edge;
     const expected = (@as(f64, panel.width) + 1) * (@as(f64, panel.height) + 1) -
         4.0 * grown * grown * lost;

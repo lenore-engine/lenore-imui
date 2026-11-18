@@ -19,15 +19,21 @@ const Vertex = res.Vertex2D;
 // allocation-free without an arena to hand it.
 
 // Segments per quarter arc. A quarter arc of `n` segments departs from the true
-// circle by at most `r * (1 - cos(pi / 4n))`, which at four segments is
-// `0.0192 * r`: under half a pixel for any radius up to 26, and under a fifth of
-// a pixel at the 4 to 12 pixels a panel or a button is actually drawn with.
+// circle by at most `r * (1 - cos(pi / 4n))`, which at twelve segments is
+// `0.00214 * r`: a twentieth of a pixel at a radius of 24.
+//
+// A sag well under a pixel is still seen. A round button 36 pixels across at
+// four segments is a sixteen-sided polygon whose flats are a third of a pixel
+// in from the circle, and the edge band, laid along them, misses the circle's
+// coverage by up to 88/255 at a pixel; twelve segments bring that to 10/255.
+// The figures are a model of this tessellation's band against the exact
+// circle, sampled at every pixel centre.
 //
 // Fixed rather than derived from the radius. The vertex count is then a
 // property of the shape and not of the resolution it is drawn at, so a frame
 // costs the same on two displays, and the arrays below stay comptime-sized. A
 // consumer that wants a 50-pixel radius changes this number.
-const corner_segments = 4;
+const corner_segments = 12;
 
 // Both ends of each quarter arc are sampled, which is what makes the four
 // straight edges the chords between one corner's last vertex and the next
