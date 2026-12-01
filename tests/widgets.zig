@@ -722,8 +722,8 @@ test "typing and editing are applied in the order they arrived" {
     var buffer: [32]u8 = undefined;
     var state = field(&buffer, "");
 
-    // The frame the queue exists for. Applied as counts instead — two
-    // characters and one backspace — this would read "b", and it does not.
+    // The frame the queue exists for. Applied as counts instead (two
+    // characters and one backspace), this would read "b", and it does not.
     try testing.expect(try imui.applyEdits(&buffer, &state, edits(&.{
         insertion("a"),
         stroke(.backspace, false, false),

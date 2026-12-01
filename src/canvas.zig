@@ -22,7 +22,7 @@ const Vertex = res.Vertex2D;
 // are expected to be memory the device reads directly, which is not memory to
 // run a read-modify-write across, and nothing here does: the merge and the
 // rollback below re-read only the command list. That is also why there is no
-// accessor returning the vertices — handing out a readable view of that memory
+// accessor returning the vertices. Handing out a readable view of that memory
 // is how the rule would eventually be broken by someone who never read it.
 // A caller that needs to inspect the geometry already owns the array it passed
 // to `init`.
@@ -37,7 +37,7 @@ const Vertex = res.Vertex2D;
 // frame, re-deriving a guarantee the producer made. What it is worth is
 // catching a new tessellator's arithmetic the first time it runs, which is a
 // development concern and is priced accordingly.
-const check_geometry = std.debug.runtime_safety;
+const check_geometry = @import("builtin").mode.runtimeSafety();
 
 pub const InitError = error{
     // Every array has to be able to hold something. A zero-length one is a

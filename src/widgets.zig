@@ -734,8 +734,7 @@ fn wordRight(text_bytes: []const u8, offset: usize) usize {
 // several glyphs is passed over as one and a caret can never land inside it.
 //
 // Left to right, which is the direction the pen moves in a run this module can
-// draw. A run that reordered its glyphs would need its own answer, and nothing
-// in this project reorders one yet.
+// draw. A run that reordered its glyphs would need its own answer.
 pub fn advanceTo(run: GlyphRun, offset: usize) f32 {
     var pen: f32 = 0;
     for (run.glyphs) |glyph| {

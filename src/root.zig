@@ -1,9 +1,9 @@
 // Immediate-mode UI: per-frame region registration, event routing, drawing.
 //
 // It names no graphics API. What it shares with whoever draws its output is the
-// two-dimensional draw list vocabulary in `lenore-resources` — the vertex, the
-// draw command, the clip rectangle and the image handle — which both sides name
-// and neither owns. Everything below is either the authoring side of that
+// two-dimensional draw list vocabulary in `lenore-resources`: the vertex, the
+// draw command, the clip rectangle and the image handle. Both sides name it
+// and neither owns it. Everything below is either the authoring side of that
 // vocabulary or the code that writes a list in it.
 
 const canvas = @import("canvas.zig");

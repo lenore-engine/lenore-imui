@@ -247,11 +247,9 @@ test "a rollback to an empty canvas removes the draw entirely" {
 
 // Past where a narrow index would have stopped, and nothing happens.
 //
-// 65 536 is the ceiling a sixteen-bit index had, and until 2026-08-15 crossing
-// it cut the list into segments: the draw after the boundary carried a base its
-// indices were relative to, and it could not merge with the draw before. Both
-// are gone, and this is what says so — one draw across the boundary, with the
-// indices past it addressing the vertex array directly.
+// 65 536 is the ceiling of a sixteen-bit index, where a narrow list would be
+// cut into segments. Here a draw crosses it as one, with the indices past it
+// addressing the vertex array directly.
 //
 // The only test here that needs real capacity, because the boundary is a real
 // number of vertices. The canvas still allocates nothing: the arrays are the
